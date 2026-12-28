@@ -7,7 +7,9 @@ init 5 python:
 
     PH_lists_url = u"https://raw.githubusercontent.com/Twil1ght-L4D2/PureHeart-Lists/refs/heads/main/pureheart_lists.json"
     PH_pending_lists = None
-    _ph_submod_version = u"1.20"
+    # Single source of truth for the submod version.
+    # PureHeart_submod.rpy reads it through ph_submod_version().
+    _ph_submod_version = u"1.21"
 
     from json import loads as _ph_json_loads
 
@@ -125,10 +127,30 @@ init 5 python:
             pass
 
     def _ph_ver_num(_v):
+        """Version as a comparable list of ints: '1.20' -> [1, 20]."""
         try:
-            return float(_v)
+            if _v is None or type(_v).__name__ == u"bool":
+                return []
+            if _ph_is_str(_v):
+                _s = _v.strip()
+            else:
+                _s = u"{0}".format(_v).strip()
+            if not _s:
+                return []
+            _parts = []
+            for _part in _s.split(u"."):
+                _digits = u""
+                for _ch in _part:
+                    if _ch.isdigit():
+                        _digits += _ch
+                    else:
+                        break
+                if not _digits:
+                    break
+                _parts.append(int(_digits))
+            return _parts
         except Exception:
-            return 0.0
+            return []
 
     def _ph_validate_detail(_data):
         try:
@@ -137,7 +159,8 @@ init 5 python:
             _vers = _data.get(u"version", None)
             if _vers is None:
                 return (False, u"no version")
-            if _ph_ver_num(_vers) <= 0:
+            _vkey = _ph_ver_num(_vers)
+            if not _vkey or _vkey[0] <= 0:
                 return (False, u"version not positive")
             _keep = _data.get(u"keep", None)
             if not _ph_is_seq(_keep) or len(_keep) < 1:
@@ -186,7 +209,7 @@ init 5 python:
             return True
 
     _ph_cache_data = None
-    _ph_cache_version = [0.0]
+    _ph_cache_version = [[]]
     try:
         import os
         _ph_cache_path = os.path.join(
@@ -439,6 +462,11 @@ init 5 python:
                     except Exception:
                         pass
                     _ph_save_cache(_pend[0])
+                    try:
+                        _ph_cache_version[0] = _ph_ver_num(
+                            _pend[0].get(u"version", 0))
+                    except Exception:
+                        pass
         except Exception:
             pass
         return

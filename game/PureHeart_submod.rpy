@@ -2,7 +2,7 @@ init 999 python:
     store.mas_submod_utils.Submod(
         author="Twilight",
         name="Pure Heart",
-        version="1.20",
+        version=store.ph_submod_version(),
         description=(
             "A zero-tolerance content filter. Removes revealing outfits "
             "(bikinis, lingerie, towels, bare-shoulder tops), locks the "

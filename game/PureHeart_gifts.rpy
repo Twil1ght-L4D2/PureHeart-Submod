@@ -3,13 +3,24 @@
 # "can't read the file" message.
 
 init 16 python:
+    # Filled once MAS has loaded gift names (see init 205 below).
     _ph_gift_to_cloth = {}
-    try:
-        for _ngk, _ngv in store.mas_sprites_json.namegift_map.items():
-            if _ngk is not None and len(_ngk) == 2 and _ngk[0] == store.mas_sprites.SP_CLOTHES and _ngv:
-                _ph_gift_to_cloth[str(_ngv).lower()] = _ngk[1]
-    except Exception:
-        pass
+
+    def _ph_rebuild_gift_map():
+        _map = {}
+        try:
+            _sptype = store.mas_sprites_json.SP_CLOTHES
+        except Exception:
+            _sptype = getattr(store.mas_sprites, u"SP_CLOTHES", None)
+        try:
+            for _ngk, _ngv in store.mas_sprites_json.namegift_map.items():
+                if (_ngk is not None and len(_ngk) == 2
+                        and _ngk[0] == _sptype and _ngv):
+                    _map[str(_ngv).lower()] = _ngk[1]
+        except Exception:
+            pass
+        store._ph_gift_to_cloth = _map
+        return _map
 
     def _ph_gift_debug(_why):
         try:
@@ -32,12 +43,24 @@ init 16 python:
         except Exception:
             pass
 
+    def _ph_gift_lists():
+        # Prefer the active lists (which include online updates), fall back
+        # to the built-in ones only if the filter has not set them yet.
+        import store
+        try:
+            _act = store._ph_active
+            return (_act[u"block"], _act[u"keep"])
+        except Exception:
+            return (_ph_block, _ph_keep)
+
     def _ph_gift_is_banned(_gname):
         if _ph_blocked_label(str(_gname)):
             return True
         _sid = _ph_gift_to_cloth.get(str(_gname).lower())
-        if _sid is not None and (_sid in _ph_block or _sid not in _ph_keep):
-            return True
+        if _sid is not None:
+            _blk, _kp = _ph_gift_lists()
+            if _sid in _blk or _sid not in _kp:
+                return True
         return False
 
     def _ph_gift_why(_gname):
@@ -47,9 +70,10 @@ init 16 python:
             _sid = _ph_gift_to_cloth.get(str(_gname).lower())
             if _sid is None:
                 return u"unknown sprite gift, allowed"
-            if _sid in _ph_block:
+            _blk, _kp = _ph_gift_lists()
+            if _sid in _blk:
                 return u"outfit on the block list (" + str(_sid) + u")"
-            if _sid not in _ph_keep:
+            if _sid not in _kp:
                 return u"outfit not on the keep list (" + str(_sid) + u")"
             return u"outfit approved (" + str(_sid) + u")"
         except Exception as _e:
@@ -125,8 +149,7 @@ init 16 python:
 
         _mfr.process_gifts = _ph_process_gifts
         _mfr._ph_decline_hooked = True
-        _ph_gift_debug(u"gift hook installed, {0} sprite gifts known".format(
-            len(_ph_gift_to_cloth)))
+        _ph_gift_debug(u"gift hook installed")
 
     _ph_hook_gift_decline()
 
@@ -143,3 +166,10 @@ label ph_gift_decline:
     m 3eka "I hope you understand..."
     m 3hub "Honestly, just spending time with you is the best gift I could ever ask for~"
     return
+
+# MAS builds namegift_map at init 21 and loads spritepacks around
+# init 190-200, so build the gift -> outfit map after all of that.
+init 205 python:
+    _ph_map = _ph_rebuild_gift_map()
+    _ph_gift_debug(u"gift map built, {0} sprite gifts known".format(
+        len(_ph_map)))
