@@ -69,6 +69,7 @@ init 15 python:
     _ph_events = [
         u'monika_nsfw', u'monika_panties', u'monika_idle_shower',
         u'mas_o31_lingerie', u'mas_d25_monika_lingerie_reveal',
+        u'mas_d25_monika_christmas_eve',
         u'mas_after_bath_cleanup', u'monika_pleasure', u'mas_wrs_r34m',
         u'mas_nye_monika_nye_dress_intro', u'mas_nye_monika_nyd',
     ]
@@ -117,6 +118,17 @@ init 15 python:
             _ph_active[u"block"] = [_v for _v in _ph_block]
         if not _ph_active[u"words"]:
             _ph_active[u"words"] = [_v for _v in _ph_words]
+        # The built-in safety entries always stay: online lists can add more,
+        # but a stale or partial list can never unlock them.
+        for _lbl in _ph_events:
+            if _lbl not in _ph_active[u"events"]:
+                _ph_active[u"events"].append(_lbl)
+        for _lbl in _ph_greetings:
+            if _lbl not in _ph_active[u"greetings"]:
+                _ph_active[u"greetings"].append(_lbl)
+        for _k, _v in _ph_replace.items():
+            if _k not in _ph_active[u"replace"]:
+                _ph_active[u"replace"][_k] = _v
         _ph_list_version = str(_version)
         for _lbl in _ph_active[u"events"]:
             if _lbl not in _old_ev:
@@ -144,6 +156,45 @@ init 15 python:
                 return True
         return False
 
+    def _ph_outfit_forbidden(_name):
+        if _name is None:
+            return False
+        _name = str(_name)
+        # The school uniform is the last safe fallback, never remove it.
+        if _name == u'def':
+            return False
+        if _ph_bad(_name):
+            return True
+        try:
+            if (_name in _ph_active[u"block"]
+                    or _name not in _ph_active[u"keep"]):
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _ph_safe_clothes(_cid):
+        import store
+        _rid = None
+        try:
+            _rid = _ph_active[u"replace"].get(_cid, None)
+        except Exception:
+            _rid = None
+        try:
+            if _rid and not _ph_outfit_forbidden(_rid):
+                _obj = store.mas_sprites.CLOTH_MAP.get(_rid, None)
+                if _obj is not None:
+                    return _obj
+        except Exception:
+            pass
+        try:
+            _obj = store.mas_sprites.CLOTH_MAP.get(u"def", None)
+            if _obj is not None:
+                return _obj
+            return getattr(store, u"mas_clothes_def", None)
+        except Exception:
+            return None
+
     def _ph_purge_reactions():
         import store
         try:
@@ -169,26 +220,85 @@ init 15 python:
         except Exception:
             pass
 
+    _ph_removed_clothes = {}
+
+    def _ph_restore_clothes():
+        # Put back outfits that a newer list allows again, with their
+        # original wardrobe state, so they work without a restart.
+        import store
+        _sprites = store.mas_sprites
+        _selspr = store.mas_selspr
+        _restored = []
+        for _cid in list(_ph_removed_clothes.keys()):
+            if _ph_outfit_forbidden(_cid):
+                continue
+            _entry = _ph_removed_clothes.get(_cid, None)
+            if _entry is None:
+                continue
+            _cloth = _entry[0]
+            _sel = _entry[1]
+            _ok = True
+            try:
+                if _cloth is not None and _cid not in _sprites.CLOTH_MAP:
+                    _sprites.CLOTH_MAP[_cid] = _cloth
+            except Exception:
+                _ok = False
+            try:
+                if _sel is not None and _cid not in _selspr.CLOTH_SEL_MAP:
+                    _sel.unlocked = _entry[2]
+                    _sel.visible_when_locked = _entry[3]
+                    _selspr.CLOTH_SEL_MAP[_cid] = _sel
+                    if _sel not in _selspr.CLOTH_SEL_SL:
+                        try:
+                            store.mas_utils.insert_sort(
+                                _selspr.CLOTH_SEL_SL, _sel,
+                                _selspr.selectable_key)
+                        except Exception:
+                            _selspr.CLOTH_SEL_SL.append(_sel)
+            except Exception:
+                _ok = False
+            if _ok:
+                _ph_removed_clothes.pop(_cid, None)
+                _restored.append(_cid)
+        return _restored
+
     def _ph_purge_clothes():
         import store
         _sprites = store.mas_sprites
         _selspr = store.mas_selspr
+        try:
+            _ph_restore_clothes()
+        except Exception:
+            pass
         _removed = []
         try:
             for _cid in list(_sprites.CLOTH_MAP.keys()):
-                if _cid in _ph_active[u"block"] or _cid not in _ph_active[u"keep"] or _ph_bad(_cid):
+                if _ph_outfit_forbidden(_cid):
                     _removed.append(_cid)
         except Exception:
             pass
         for _cid in _removed:
             _cloth = _sprites.CLOTH_MAP.get(_cid, None)
+            _sel = None
+            _was_unlocked = False
+            _was_visible = False
+            try:
+                _sel = _selspr.CLOTH_SEL_MAP.get(_cid, None)
+                if _sel is not None:
+                    _was_unlocked = bool(getattr(_sel, u"unlocked", False))
+                    _was_visible = bool(getattr(_sel, u"visible_when_locked", False))
+            except Exception:
+                _sel = None
+            try:
+                _ph_removed_clothes[_cid] = (
+                    _cloth, _sel, _was_unlocked, _was_visible)
+            except Exception:
+                pass
             try:
                 if _cloth is not None and store.monika_chr is not None and store.monika_chr.clothes is _cloth:
-                    _repl_id = _ph_active[u"replace"].get(_cid, u'def')
-                    _repl = _sprites.CLOTH_MAP.get(_repl_id, None)
-                    if _repl is None:
-                        _repl = _sprites.mas_clothes_def
-                    store.monika_chr.change_clothes(_repl, by_user=False)
+                    _repl = _ph_safe_clothes(_cid)
+                    if _repl is not None:
+                        store.monika_chr.change_clothes(_repl, by_user=False)
             except Exception:
                 pass
             try:
@@ -208,7 +318,7 @@ init 15 python:
             _gifted = store.persistent._mas_sprites_json_gifted_sprites
             if _gifted:
                 for _key in list(_gifted.keys()):
-                    if _ph_bad(_key) or _key in _ph_active[u"block"] or _key not in _ph_active[u"keep"]:
+                    if _ph_outfit_forbidden(_key):
                         _gifted.pop(_key, None)
         except Exception:
             pass
@@ -223,11 +333,56 @@ init 15 python:
             if _emap:
                 for _key in list(_emap.keys()):
                     _val = _emap.get(_key, None)
-                    if _val is None or _ph_bad(_val) or _val in _ph_active[u"block"] or _val not in _ph_active[u"keep"]:
+                    if _val is None or _ph_outfit_forbidden(_val):
                         _emap[_key] = _ph_active[u"replace"].get(_val, u'blackdress')
         except Exception:
             pass
         return _removed
+
+    def _ph_install_clothes_guard():
+        # MAS events sometimes put an outfit on Monika directly, without
+        # going through CLOTH_MAP. Redirect those calls to a safe outfit and
+        # refuse to re-unlock a banned outfit in the wardrobe.
+        import store
+        try:
+            _cls = store.MASMonika
+            if not getattr(_cls, u"_ph_guard_hooked", False):
+                _orig_change = _cls.change_clothes
+
+                def _ph_change_clothes(self, new_cloth, by_user=None, startup=False, outfit_mode=False):
+                    try:
+                        _name = getattr(new_cloth, u"name", None)
+                        if _ph_outfit_forbidden(_name):
+                            _repl = _ph_safe_clothes(_name)
+                            if _repl is not None:
+                                new_cloth = _repl
+                    except Exception:
+                        pass
+                    return _orig_change(
+                        self, new_cloth,
+                        by_user=by_user, startup=startup, outfit_mode=outfit_mode)
+
+                _cls.change_clothes = _ph_change_clothes
+                _cls._ph_guard_hooked = True
+        except Exception:
+            pass
+        try:
+            _selspr = store.mas_selspr
+            if not getattr(_selspr, u"_ph_unlock_hooked", False):
+                _orig_unlock = _selspr.unlock_clothes
+
+                def _ph_unlock_clothes(clothes):
+                    try:
+                        if _ph_outfit_forbidden(getattr(clothes, u"name", None)):
+                            return
+                    except Exception:
+                        pass
+                    return _orig_unlock(clothes)
+
+                _selspr.unlock_clothes = _ph_unlock_clothes
+                _selspr._ph_unlock_hooked = True
+        except Exception:
+            pass
 
     def _ph_lock_ev(_lbl, _code):
         import store
@@ -252,6 +407,7 @@ init 15 python:
     except Exception:
         pass
 
+    _ph_install_clothes_guard()
     _ph_removed = _ph_purge_clothes()
     _ph_purge_reactions()
     for _lbl in _ph_active[u"events"]:
